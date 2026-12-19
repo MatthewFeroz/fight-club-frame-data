@@ -41,7 +41,7 @@ function interactionLab(data, root) {
     }
     root.innerHTML = `
         <div class="lab-title">
-            <h2>Interaction lab</h2>
+            <div><h2>Interaction lab</h2><p id="roles"></p></div>
             <button id="compare-toggle" aria-expanded="false" aria-controls="compare">Compare builds</button>
         </div>
         <section id="compare" hidden>
@@ -64,21 +64,25 @@ function interactionLab(data, root) {
                 <div id="sample-stats"></div>
             </section>
             <section class="lab-flow">
-                <div class="lab-line"><h3 id="response-title"></h3><span class="lab-muted" id="roles"></span></div>
-                <div class="branches" id="responses"></div>
                 <div class="outcome" aria-live="polite">
-                    <div><strong id="result"></strong><p id="initiative"></p></div>
-                    <div class="metric"><span>P1 advantage</span><b id="margin"></b></div>
+                    <strong id="margin"></strong>
+                    <p id="result"></p>
+                    <p id="initiative"></p>
+                </div>
+                <h3 id="response-title"></h3>
+                <div class="branch-table">
+                    <div class="columns"><span>Response</span><span>Result</span><span>Frame</span><span>P1 adv.</span></div>
+                    <div class="branches" id="responses"></div>
                 </div>
                 <div id="follow">
-                    <div class="lab-line"><h3 id="reply-title"></h3><span class="lab-muted">P1 holds guard on reply</span></div>
+                    <div class="lab-line"><h3 id="reply-title"></h3><span class="lab-muted">P1 guards on reply</span></div>
                     <div id="replies"></div>
                 </div>
             </section>
         </div>
         <section class="timeline">
             <div class="lab-line">
-                <h3>Frame timeline</h3>
+                <h3>Frame timeline</h3><span class="lab-muted">60 fps · Includes hitstop</span>
                 <div class="transport">
                     <button id="prev-frame" aria-label="Previous frame">−1</button>
                     <button id="play-trace">Play</button>
@@ -88,7 +92,7 @@ function interactionLab(data, root) {
             </div>
             <div id="lanes"></div>
             <input type="range" min="1" id="scrub" aria-label="Inspect input frame">
-            <div class="lab-line"><div id="key"></div><span class="lab-muted">60 Hz · Includes hitstop</span></div>
+            <div id="key"></div>
             <div id="moments"></div>
             <p id="readout"></p>
             <details><summary>How to read this exchange</summary>
@@ -100,9 +104,9 @@ function interactionLab(data, root) {
 
     let current, timer, lanes, events, frame, total;
     const colors = {
-        'Startup':'#f6b85e', 'Active':'#98dc8f', 'Recovery':'#8b9ee1', 'Hitstop':'#f3eee1',
-        'Stun':'#ff776c', 'Blockstun':'#f48cac', 'Ready':'#449b97', 'Defense':'#75badc',
-        'Grapple':'#ca9de8', 'Ground':'#ad8b77', 'Finished':'#9e635c'
+        'Startup':'#ffb962', 'Active':'#97df91', 'Recovery':'#99acdf', 'Hitstop':'#fff3d9',
+        'Stun':'#ec8f71', 'Blockstun':'#e2a8b5', 'Ready':'#bdb8ad', 'Defense':'#8cbcc6',
+        'Grapple':'#c3abdf', 'Ground':'#c9a588', 'Finished':'#d78882'
     };
     function category(state) {
         if (colors[state]) return state;
@@ -126,7 +130,7 @@ function interactionLab(data, root) {
             const [,state,move,keys] = lane.find(segment => segment[0] >= frame);
             const row = $('#lanes').children[index];
             row.querySelector('strong').textContent = [move, state].filter(Boolean).join(' · ');
-            row.querySelector('.keys-down').textContent = keys.length ? keys.join(' + ') : 'No input';
+            row.querySelector('.keys-down').textContent = keys.length ? 'Holding ' + keys.join(' + ') : 'No input';
         });
         const latest = events.filter(e => e.at <= frame);
         $('#readout').textContent = latest.length ? latest.filter(e => e.at === end(latest).at).map(e =>
@@ -149,6 +153,15 @@ function interactionLab(data, root) {
         }
         timer = requestAnimationFrame(advance);
     };
+    function phases(lane) {
+        const spans = [];
+        for (const [to,state,action] of lane) {
+            const last = end(spans);
+            if (last && last[1] === state && last[2] === action) last[0] = to;
+            else spans.push([to,state,action]);
+        }
+        return spans;
+    }
     function timeline(move, run, reply) {
         pause();
         lanes = run.lanes;
@@ -171,12 +184,14 @@ function interactionLab(data, root) {
             heading.append(node('b', 'P' + (i+1) + ' · ' + name(i ? 3-move.p1 : move.p1)),node('strong'));
             const track = node('div',null,'track');
             track.style.setProperty('--frames',total);
+            track.classList.toggle('dense',total > 100);
             let from = 1;
-            for (const [to,state,action] of lane) {
+            for (const [to,state,action] of phases(lane)) {
                 const color = category(state);
                 used.add(color);
                 const bar = node('div');
                 bar.style.flex = to - from + 1;
+                bar.append(node('span',state));
                 bar.style.backgroundColor = colors[color];
                 bar.title = [action,state,'F' + from + '–' + to].filter(Boolean).join(' · ');
                 track.append(bar);
@@ -214,7 +229,7 @@ function interactionLab(data, root) {
         const changed = current && current.move !== move;
         current = {move,exchange,run,reply};
         root.hidden = false;
-        document.title = move.name + ' · ' + fighter.name + ' · Interaction lab';
+        document.title = move.name + ' · ' + fighter.name + ' · Interaction lab · Combate';
         $('#attack').replaceChildren(...fighter.groups.map(group => {
             const choices = node('optgroup');
             choices.label = group.title;
@@ -235,43 +250,55 @@ function interactionLab(data, root) {
         $('#reference').src = move.image;
         $('#reference').alt = fighter.name + ' · ' + move.name;
         $('#card-back').href = '#' + fighter.slug + '-move-' + move.slug;
-        $('#command').textContent = command(move);
+        $('#command').textContent = 'Input · ' + command(move);
         $('#sample-stats').replaceChildren(...move.timings.slice(0,3).map(item => {
             const stat = node('div');
-            stat.append(node('span',item.label),node('b',item.value));
+            stat.append(node('span',item.label),node('b',item.value.replace(/(\d)-(?=\d)/g,'$1–')));
             return stat;
         }));
-        $('#roles').textContent = 'P1 ' + name(move.p1) + ' · P2 ' + name(3-move.p1);
-        $('#response-title').textContent = move.p1 === fighter.id ? 'P2 response' : 'P2 defense vs. inside trip';
+        const p1 = name(move.p1), p2 = name(3-move.p1);
+        const outcome = $('.outcome');
+        if (exchange.runs.length > 4) {
+            if (outcome.parentNode !== $('.lab-move')) $('.lab-move').append(outcome);
+        } else if (outcome.parentNode !== $('.lab-flow')) $('.lab-flow').prepend(outcome);
+        $('#roles').textContent = 'P1 ' + p1 + '  /  P2 ' + p2;
+        $('#response-title').textContent = move.p1 === fighter.id ? 'Choose a response for P2' : 'Defend against the foot sweep as P2';
+        const focus = document.activeElement?.closest('#responses, #replies');
         $('#responses').replaceChildren(...exchange.runs.map(r => {
-            const a = link(r.response,path(fighter,move,exchange,r),r === run);
+            const a = link(null,path(fighter,move,exchange,r),r === run);
             const last = end(r.events);
-            a.append(node('span',(last.by ? 'P2 ' : '') + describe(last)));
-            if (last.result !== 'Miss' && last.result !== 'KO') a.append(node('b',margin(r),delta(r)<0?'negative':''));
+            const score = last.result === 'Miss' || last.result === 'KO' ? '—' : margin(r);
+            const result = (last.by ? 'P2 ' : '') + last.result;
+            a.setAttribute('aria-label', r.response + ', ' + result + ' on frame ' + last.at +
+                (score === '—' ? '' : ', P1 advantage ' + delta(r) + ' frames'));
+            a.append(node('b',r.response),node('span',result),
+                node('span',last.at),node('b',score,score === '—' || !delta(r) ? '' : delta(r)<0 ? 'negative' : 'positive'));
             return a;
         }));
-        $('#result').textContent = ['P' + (event.by + 1) + ' ' + event.move, event.result, 'F' + event.at, event.site].filter(Boolean).join(' · ');
         const [a,b] = run.ready;
-        $('#initiative').textContent = !a ? 'The round ends here.' : event.result === 'Miss'
-            ? 'After the miss, P1 can act on F' + a + ' and P2 on F' + b + '.'
-            : 'P1 can act on F' + a + ' · P2 on F' + b + (a === b ? ' · Even' : ' · P' + (a < b ? 1 : 2) + ' first');
+        const leadFrames = Math.abs(delta(run));
+        const lead = (a < b ? p1 : p2) + ' acts ' + leadFrames + (leadFrames === 1 ? ' frame' : ' frames') + ' earlier';
         const miss = event.result === 'Miss';
-        $('.metric span').textContent = miss ? 'P' + (event.by+1) + ' recovery' : !a ? 'Result' : 'P1 advantage';
-        $('#margin').textContent = miss ? Math.max(0,run.ready[event.by] - event.at - 1) + ' F' : margin(run);
-        $('#margin').className = event.result === 'Miss' || !a || a===b ? '' : delta(run)<0 ? 'negative':'positive';
+        const recovery = Math.max(0,run.ready[event.by] - event.at - 1);
+        $('#margin').textContent = !a ? 'Knockout' : miss ? 'Miss · ' + recovery + ' recovery frames'
+            : a === b ? 'Both fighters can act together' : lead;
+        const site = (event.site || '').replace(/^L /, 'Left ').replace(/^R /, 'Right ');
+        $('#result').textContent = [(event.by ? 'P2 ' : '') + event.move, event.result + ' on frame ' + event.at, site].filter(Boolean).join(' · ');
+        $('#initiative').textContent = !a ? 'The round ends here.' : 'P1 ready on frame ' + a + ' · P2 ready on frame ' + b;
         $('#follow').hidden = !run.replies.length;
-        $('#reply-title').textContent = 'P2 reply · F' + b;
+        $('#reply-title').textContent = 'P2 reply on frame ' + b;
         $('#replies').replaceChildren(link('No reply',path(fighter,move,exchange,run),!reply),...run.replies.map(r => {
             const a = link(r.name,path(fighter,move,exchange,run,r),r === reply);
             a.append(node('span',describe(end(r.events))));
             return a;
         }));
+        if (focus) focus.querySelector('[aria-current]')?.focus({preventScroll:true});
         timeline(move,run,reply);
         if (first || changed) window.scrollTo(0,0);
     }
     function exchangeOptions(move, selected) {
         return [...move.exchanges].sort((a,b) => a.cm - b.cm).map(gap =>
-            new Option(meters(gap.cm) + (gap === move.exchanges[0] ? ' · Study' : ''),gap.cm,false,gap === selected));
+            new Option(meters(gap.cm),gap.cm,false,gap === selected));
     }
     function switchFighter(fighter) {
         if (!current) return '#' + fighter.slug + '-lab/body-kick/140/guard';
