@@ -183,17 +183,21 @@ code { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 }
 @media (max-height: 480px) { .top { position: static; } }
 </style>
+<link rel="stylesheet" href="lab.css?v=6c61ad4902c9">
 </head>
 <body>
 <header class="top">
     <div class="bar">
         <h1><span>Fight Club</span> frame data</h1>
         <nav class="fighters" aria-label="Fighter"></nav>
+        <a class="lab-link"></a>
         <nav class="sections" aria-label="Sections"></nav>
     </div>
 </header>
 <main id="app"></main>
-<script src="data.js?v=414700ecf80d"></script>
+<main id="lab" hidden></main>
+<script src="lab.js?v=0748fd373737"></script>
+<script src="data.js?v=ffad58f15588"></script>
 <script>
 (function () {
     var data = window.FRAME_DATA, app = document.getElementById('app');
@@ -271,6 +275,10 @@ code { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
         var node = el('article', 'card');
         node.id = fighter.slug + '-move-' + move.slug;
         var head = el('header', 'head');
+        var explore = el('a', 'explore', 'Explore ↗');
+        explore.href = '#' + fighter.slug + '-lab/' + move.slug;
+        explore.setAttribute('aria-label', 'Explore ' + move.name + ' exchanges');
+        head.appendChild(explore);
         head.appendChild(el('h4', '', move.name));
         if (move.context) head.appendChild(el('p', 'context', move.context));
         node.appendChild(head);
@@ -346,6 +354,8 @@ code { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
         app.appendChild(page);
         pages[fighter.slug] = fighter;
     });
+    var lab = interactionLab(data, document.getElementById('lab'));
+    var labLink = document.querySelector('.lab-link');
     var current = '';
     function show() {
         var hash = location.hash.slice(1);
@@ -353,6 +363,13 @@ code { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
         if (!Object.prototype.hasOwnProperty.call(pages, slug)) slug = current || data.fighters[0].slug;
         var rest = hash.indexOf(slug + '-') === 0 ? hash.slice(slug.length) : '';
         var fighter = pages[slug];
+        var studying = rest.split('/')[0] === '-lab';
+        app.hidden = studying;
+        sectionNav.hidden = studying;
+        labLink.href = '#' + slug + (studying ? '' : '-lab/body-kick/140/guard');
+        labLink.textContent = studying ? '← Frame guide' : 'Interaction lab ↗';
+        if (studying) lab.show(fighter, hash.split('/'));
+        else lab.close();
         if (slug !== current) {
             current = slug;
             data.fighters.forEach(function (other) { document.getElementById(other.slug).hidden = other.slug !== slug; });
@@ -363,17 +380,18 @@ code { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
                 link.href = '#' + slug + '-' + group.id;
                 sectionNav.appendChild(link);
             });
-            document.title = fighter.name + ' frame data · Fight Club';
         }
+        if (!studying) document.title = fighter.name + ' frame data · Fight Club';
         var kept = rest === '-controls' || fighter.groups.some(function (group) { return rest === '-' + group.id; }) ? rest : '';
         fighterNav.textContent = '';
         data.fighters.forEach(function (other) {
             var link = el('a', '', other.name);
-            link.href = '#' + other.slug + kept;
+            link.href = studying ? lab.switchFighter(other) : '#' + other.slug + kept;
             if (other.slug === slug) link.setAttribute('aria-current', 'page');
             fighterNav.appendChild(link);
         });
         measureHeader();
+        if (studying) return;
         var target = hash && document.getElementById(hash);
         if (target && target !== document.getElementById(slug)) target.scrollIntoView();
         else if (hash) window.scrollTo(0, 0);
